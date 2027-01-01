@@ -1,8 +1,22 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const sharp = require('sharp')
-const {createServer} = require('./server')
+const {createServer, startupMessage} = require('./server')
 const {once} = require('node:events')
+
+test('startup diagnostics classify failures without exposing driver messages', () => {
+  for (const [error, expected] of [
+    [{code:8000, message:'bad auth: private-marker'}, /authentication failed/],
+    [{cause:{code:'ENOTFOUND'}}, /DNS/],
+    [{name:'MongoServerSelectionError'}, /server selection/],
+    [{name:'MongoParseError'}, /Invalid MONGODB_URI/],
+    [{code:8000}, /Startup failed/]
+  ]) {
+    const message = startupMessage({message:'private-marker', ...error})
+    assert.match(message, expected)
+    assert.doesNotMatch(message, /private-marker/)
+  }
+})
 
 async function setup(t,save) {
   const server = createServer(save,() => 'http://127.0.0.1:'+server.address().port)

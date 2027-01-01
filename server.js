@@ -81,6 +81,22 @@ function createServer(save, origin, demo=false) {
   })
 }
 
+// Never log driver messages or connection strings.
+function startupMessage(error) {
+  for (let e = error, depth = 0; e && depth < 5; e = e.cause, depth++) {
+    if (e.code === 18 || e.codeName === 'AuthenticationFailed' ||
+        (e.code === 8000 && /bad auth|authentication failed/i.test(e.message)))
+      return 'MongoDB authentication failed. Check the database user, password and authSource.'
+    if (e.name === 'MongoParseError' || e.name === 'URIError')
+      return 'Invalid MONGODB_URI. Check URI format and password encoding.'
+    if (['ENOTFOUND','ENODATA','EAI_AGAIN','ESERVFAIL'].includes(e.code))
+      return 'MongoDB DNS lookup failed. Check the cluster hostname and DNS.'
+  }
+  if (error?.name === 'MongoServerSelectionError')
+    return 'MongoDB server selection failed. Check cluster availability, network access, IP access list and TLS.'
+  return 'Startup failed. Check APP_ORIGIN, PORT and MongoDB configuration.'
+}
+
 async function start() {
   const demo = process.argv.includes('--demo')
   const port = demo ? 3100 : Number(process.env.PORT || 3000)
@@ -90,7 +106,11 @@ async function start() {
   if (process.env.NODE_ENV === 'production' && local) throw Error()
   let client, collection
   if (!demo) {
-    if (!process.env.MONGODB_URI || process.env.MONGODB_URI.includes('REPLACE_WITH_NEW_PASSWORD')) throw Error()
+    if (!process.env.MONGODB_URI || process.env.MONGODB_URI.includes('REPLACE_WITH_NEW_PASSWORD')) {
+      console.error('Set MONGODB_URI before starting the service.')
+      process.exitCode = 1
+      return
+    }
     client = new MongoClient(process.env.MONGODB_URI,{serverSelectionTimeoutMS:5000,timeoutMS:15000})
     await client.connect()
     collection = client.db().collection('uploads')
@@ -99,5 +119,5 @@ async function start() {
   server.listen(port,local ? '127.0.0.1' : '0.0.0.0',()=>console.log('Framebox running at '+origin))
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>server.close(()=>client?.close()))
 }
-if (require.main === module) start().catch(()=>{console.error('Check MONGODB_URI, MongoDB connectivity, PORT and APP_ORIGIN.');process.exit(1)})
-module.exports = {createServer}
+if (require.main === module) start().catch(error=>{console.error(startupMessage(error));process.exit(1)})
+module.exports = {createServer, startupMessage}

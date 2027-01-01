@@ -1,6 +1,11 @@
 {
   "name":"framebox","private":true,"version":"1.0.0",
   "engines":{"node":">=22.12"},
-  "scripts":{"start":"node --env-file-if-exists=.env server.js","test":"node --test","demo":"node server.js --demo"},
+  "scripts":{
+    "start":"node --env-file-if-exists=.env server.js",
+    "dev":"node --watch --env-file-if-exists=.env server.js",
+    "test":"node --test",
+    "demo":"node server.js --demo"
+  },
   "dependencies":{"mongodb":"6.20.0","sharp":"0.35.6"}
 }
