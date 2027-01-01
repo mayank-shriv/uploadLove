@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Framebox · Upload a photo</title>
+<link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body><main>
+<header><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#11634e"/><circle cx="15" cy="14" r="4" fill="#ffce78"/><path d="M6 28l8-8 5 4 8-10 7 14z" fill="white"/></svg>Framebox</header>
+<section>
+<h1>Upload a photo</h1>
+<p>Choose an image and tell its story.</p>
+<form>
+<fieldset>
+<input id="file" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+<button id="drop" type="button">
+<img src="/scene.svg" alt="" id="scene">
+<img hidden id="preview" alt="Selected photo">
+<span id="prompt">Drop your image here or <u>browse</u></span>
+<small id="details">JPG, PNG or WebP · Up to 5 MB</small>
+</button>
+<button id="remove" type="button" hidden>Remove photo</button>
+<div class="row"><label for="caption">Caption</label><small id="count">0 / 280</small></div>
+<textarea id="caption" maxlength="280" required placeholder="Write a caption…"></textarea>
+<button id="send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg><span>Upload photo</span></button>
+</fieldset></form>
+<div role="status" id="status"></div>
+<button hidden id="again">Upload another photo</button>
+</section>
+<footer><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg>Only the owner can view submissions.</footer>
+</main></body></html>

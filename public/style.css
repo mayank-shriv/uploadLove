@@ -1,0 +1,31 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f3f7f4;color:#142e28;font:16px/1.5 'Segoe UI',Arial,sans-serif}
+main{width:min(540px,92%);margin:auto;padding:clamp(22px,6vh,70px) 0}
+header,footer,button{display:flex;align-items:center;justify-content:center;gap:9px}
+header{font-size:24px;font-weight:750;letter-spacing:-1px;margin-bottom:26px}
+header svg{width:36px}
+section{background:white;padding:clamp(20px,5vw,36px);border:1px solid #dfe8e3;border-radius:24px;box-shadow:0 12px 38px #203f3310}
+h1{font-size:30px;letter-spacing:-1px;line-height:1.2;margin:0}
+p{margin:6px 0 24px;color:#5b7069}
+fieldset{border:0;margin:0;padding:0;min-width:0}
+button,textarea{width:100%;font:inherit;border-radius:12px}
+button{background:#11634e;color:white;font-weight:600;border:none;cursor:pointer;padding:14px}
+button:hover{background:#0b503f}
+button:disabled{opacity:.7;cursor:wait}
+:focus-visible{outline:3px solid #368773;outline-offset:3px}
+#drop{flex-direction:column;background:#f5faf7;border:2px dashed #a6c7b7;color:#223f35;gap:5px;min-height:215px;padding:20px 8px}
+#drop:hover,#drop.over{border-color:#11634e;background:#eaf7ef}
+#scene{width:155px;margin-bottom:6px}
+#preview{max-height:240px;max-width:95%;border-radius:8px}
+u,#remove{color:#11634e;text-underline-offset:3px}
+#remove{background:none;padding:6px;font-size:14px;text-decoration:underline}
+.row{display:flex;justify-content:space-between;align-items:center;margin:22px 0 8px;font-weight:600}
+small,footer{color:#60736c;font-size:14px;font-weight:400}
+textarea{display:block;resize:vertical;min-height:100px;padding:12px;border:1px solid #ccd8d2;margin-bottom:22px;color:inherit}
+button svg,footer svg{width:21px;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;fill:none}
+footer{margin-top:20px;font-size:13px}
+footer svg{width:16px;flex-shrink:0}
+#status:not(:empty){margin-top:16px;color:#a53723}
+#status.success{color:#11634e;margin-bottom:20px}
+[hidden]{display:none}
+@media(max-width:420px){#prompt{font-size:14px}h1{font-size:26px}}
