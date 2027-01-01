@@ -1,4 +1,5 @@
 const http = require('node:http')
+const {randomBytes,createHash} = require('node:crypto')
 const fs = require('node:fs')
 const sharp = require('sharp')
 const { MongoClient, ObjectId } = require('mongodb')
@@ -54,6 +55,13 @@ function createServer(save, origin, demo=false, gallery) {
       res.writeHead(200,{'Content-Type':type+'; charset=utf-8'})
       return res.end(demo && req.url==='/' ? body.toString().replace('Anyone can see your photo and caption.', 'Demo only. Photos are discarded after validation.') : body)
     }
+    const expected = typeof origin === 'function' ? origin() : origin
+    const secure = expected.startsWith('https:')
+    const cookieName = secure ? '__Host-framebox' : 'framebox'
+    const token = (req.headers.cookie || '').split(/;\s*/)
+      .find(item=>item.startsWith(cookieName+'='))?.slice(cookieName.length+1)
+    const digest = value => createHash('sha256').update(value).digest('hex')
+    const owner = /^[a-f0-9]{64}$/.test(token || '') ? digest(token) : null
     if (req.method === 'GET' && req.url.startsWith('/api/gallery')) {
       const list = /^\/api\/gallery(?:\?before=([a-f0-9]{24}))?$/.exec(req.url)
       const image = /^\/api\/gallery\/([a-f0-9]{24})$/.exec(req.url)
@@ -61,9 +69,11 @@ function createServer(save, origin, demo=false, gallery) {
         if (list) {
           const filter = {public:true}
           if (list[1]) filter._id = {$lt:new ObjectId(list[1])}
-          const rows = demo ? [] : await gallery.find(filter,{projection:{caption:1}})
+          const rows = demo ? [] : await gallery.find(filter,{projection:{caption:1,owner:1}})
             .sort({_id:-1}).limit(13).toArray()
-          const items = rows.slice(0,12).map(row=>({id:String(row._id),caption:row.caption}))
+          const items = rows.slice(0,12).map(row=>({
+            id:String(row._id),caption:row.caption,canDelete:!!owner && row.owner===owner
+          }))
           res.writeHead(200,{'Content-Type':'application/json'})
           return res.end(JSON.stringify({items,more:rows.length>12}))
         }
@@ -78,10 +88,18 @@ function createServer(save, origin, demo=false, gallery) {
         return reply(404,'Not found.')
       } catch { return reply(503,'Gallery unavailable. Try again shortly.') }
     }
-    if (req.url !== '/api/uploads' || req.method !== 'POST') return reply(404,'Not found.')
-    const expected = typeof origin === 'function' ? origin() : origin
+    const removal = req.method === 'DELETE' && /^\/api\/gallery\/([a-f0-9]{24})$/.exec(req.url)
+    if (!removal && (req.url !== '/api/uploads' || req.method !== 'POST')) return reply(404,'Not found.')
     if (req.headers.origin !== expected || req.headers.host !== new URL(expected).host) return reply(403,'Invalid origin.')
     if (!allowed(req.socket.remoteAddress)) return reply(429,'Try again in a minute.')
+    if (removal) {
+      if (!owner || demo) return reply(403,'Use the browser that published this photo.')
+      try {
+        const result = await gallery.deleteOne({_id:new ObjectId(removal[1]),public:true,owner})
+        if (!result.deletedCount) return reply(404,'Photo unavailable or owned by another browser.')
+        return reply(200,'Photo deleted.')
+      } catch { return reply(503,'Could not delete this photo. Try again later.') }
+    }
     if (active >= 3) return reply(503,'Busy. Please retry shortly.')
     const mime = req.headers['content-type']
     if (!Object.values(types).includes(mime)) return reply(415,'Choose a JPEG, PNG or WebP.')
@@ -99,8 +117,13 @@ function createServer(save, origin, demo=false, gallery) {
       const photo = await sanitize(Buffer.concat(parts),mime)
       // Older tabs were promised private uploads. Only the new form opts in.
       const publish = req.headers['x-visibility'] === 'public'
-      try { await save({...photo,caption,public:publish,createdAt:new Date()}) }
+      const doc = {...photo,caption,public:publish,createdAt:new Date()}
+      const fresh = publish && !demo && !owner ? randomBytes(32).toString('hex') : null
+      if (publish && !demo) doc.owner = owner || digest(fresh)
+      try { await save(doc) }
       catch { return reply(503,'Could not save your photo. Please try again.') }
+      if (fresh) res.setHeader('Set-Cookie',cookieName+'='+fresh+
+        '; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000'+(secure ? '; Secure' : ''))
       reply(demo ? 200 : 201,demo ? 'Photo validated. Nothing was saved in demo mode.' :
         publish ? 'Your photo is now in the public gallery.' : 'Your photo and caption were saved.')
     } catch { reply(422,'Choose a valid, single-frame photo up to 25 megapixels.') }

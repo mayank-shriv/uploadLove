@@ -89,7 +89,7 @@ test('only explicitly published photos appear in pages or direct links',async t=
   const gallery={
     find(filter,options){
       assert.equal(filter.public,true)
-      assert.deepEqual(options.projection,{caption:1})
+      assert.deepEqual(options.projection,{caption:1,owner:1})
       const rows=docs.filter(d=>d.public && (!filter._id || d._id.toString()<filter._id.$lt.toString())).reverse()
       return {sort:()=>({limit:n=>({toArray:()=>rows.slice(0,n)})})}
     },
@@ -109,7 +109,7 @@ test('only explicitly published photos appear in pages or direct links',async t=
   }
   for(const d of docs.slice(0,2)) assert.equal((await fetch(api+'/'+d._id)).status,404)
   const photo=docs[2]
-  assert.deepEqual(await (await fetch(api)).json(),{items:[{id:String(photo._id),caption:'sky'}],more:false})
+  assert.deepEqual(await (await fetch(api)).json(),{items:[{id:String(photo._id),caption:'sky',canDelete:false}],more:false})
   const image=await fetch(api+'/'+photo._id)
   assert.equal(image.headers.get('content-type'),'image/webp')
   assert.deepEqual(Buffer.from(await image.arrayBuffer()),photo.image)
@@ -121,4 +121,43 @@ test('only explicitly published photos appear in pages or direct links',async t=
   assert.equal(next.items.length,1)
   assert.equal(next.more,false)
   assert.equal((await fetch(api+'?before=invalid')).status,404)
+})
+
+test('only the publishing browser can delete a public photo once',async t=>{
+  const {ObjectId}=require('mongodb')
+  const docs=[]
+  const gallery={
+    find:()=>({sort:()=>({limit:()=>({toArray:()=>docs})})}),
+    deleteOne(filter){
+      const index=docs.findIndex(d=>d._id.equals(filter._id) && d.public===filter.public && d.owner===filter.owner)
+      return {deletedCount:index<0 ? 0 : docs.splice(index,1).length}
+    }
+  }
+  const server=createServer(d=>docs.push({...d,_id:new ObjectId()}),()=>base,false,gallery)
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>server.close())
+  const base='http://127.0.0.1:'+server.address().port
+  const body=await make().png().toBuffer()
+  const upload=async()=>{
+    const res=await fetch(base+'/api/uploads',{method:'POST',body,headers:{
+      origin:base,'content-type':'image/png','x-caption':'test','x-visibility':'public'}})
+    assert.equal(res.status,201)
+    const cookie=res.headers.get('set-cookie')
+    assert.match(cookie,/HttpOnly; SameSite=Strict/)
+    return cookie.split(';')[0]
+  }
+  const first=await upload(),second=await upload()
+  const url=base+'/api/gallery'
+  const {items}=await (await fetch(url,{headers:{cookie:first}})).json()
+  assert.deepEqual(items.map(x=>x.canDelete),[true,false])
+  assert.equal(JSON.stringify(items).includes(docs[0].owner),false)
+  const remove=(cookie,origin=base)=>fetch(url+'/'+items[0].id,{method:'DELETE',headers:{cookie,origin}})
+  assert.equal((await remove('')).status,403)
+  assert.equal((await remove(second)).status,404)
+  assert.equal((await remove(first,'https://other.example')).status,403)
+  assert.equal(docs.length,2)
+  assert.equal((await remove(first)).status,200)
+  assert.equal((await remove(first)).status,404)
+  assert.equal(docs.length,1)
 })

@@ -51,3 +51,6 @@ header{grid-column:1/-1}
 #photos{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
 #photos button{max-width:320px}
 }
+#deletePhoto{margin-top:18px;background:#a43529}
+#deletePhoto:hover{background:#80251c}
+#deleteStatus{color:#a43529}
