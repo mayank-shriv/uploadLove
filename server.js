@@ -1,7 +1,7 @@
 const http = require('node:http')
 const fs = require('node:fs')
 const sharp = require('sharp')
-const { MongoClient } = require('mongodb')
+const { MongoClient, ObjectId } = require('mongodb')
 
 const maxBytes = 5 * 1024 * 1024
 const types = {jpeg:'image/jpeg', png:'image/png', webp:'image/webp'}
@@ -22,7 +22,7 @@ async function sanitize(bytes, mime) {
   return {image:data, mime:'image/webp', width:info.width, height:info.height}
 }
 
-function createServer(save, origin, demo=false) {
+function createServer(save, origin, demo=false, gallery) {
   const attempts = new Map()
   let active = 0
   function allowed(ip) {
@@ -52,7 +52,31 @@ function createServer(save, origin, demo=false) {
     if (req.method === 'GET' && assets.has(req.url)) {
       const [body,type] = assets.get(req.url)
       res.writeHead(200,{'Content-Type':type+'; charset=utf-8'})
-      return res.end(demo && req.url==='/' ? body.toString().replace('Only the owner can view submissions.', 'Demo only. Photos are discarded after validation.') : body)
+      return res.end(demo && req.url==='/' ? body.toString().replace('Anyone can see your photo and caption.', 'Demo only. Photos are discarded after validation.') : body)
+    }
+    if (req.method === 'GET' && req.url.startsWith('/api/gallery')) {
+      const list = /^\/api\/gallery(?:\?before=([a-f0-9]{24}))?$/.exec(req.url)
+      const image = /^\/api\/gallery\/([a-f0-9]{24})$/.exec(req.url)
+      try {
+        if (list) {
+          const filter = {public:true}
+          if (list[1]) filter._id = {$lt:new ObjectId(list[1])}
+          const rows = demo ? [] : await gallery.find(filter,{projection:{caption:1}})
+            .sort({_id:-1}).limit(13).toArray()
+          const items = rows.slice(0,12).map(row=>({id:String(row._id),caption:row.caption}))
+          res.writeHead(200,{'Content-Type':'application/json'})
+          return res.end(JSON.stringify({items,more:rows.length>12}))
+        }
+        if (image && !demo) {
+          const doc = await gallery.findOne({_id:new ObjectId(image[1]),public:true},
+            {projection:{image:1},promoteBuffers:true})
+          if (doc) {
+            res.writeHead(200,{'Content-Type':'image/webp'})
+            return res.end(doc.image)
+          }
+        }
+        return reply(404,'Not found.')
+      } catch { return reply(503,'Gallery unavailable. Try again shortly.') }
     }
     if (req.url !== '/api/uploads' || req.method !== 'POST') return reply(404,'Not found.')
     const expected = typeof origin === 'function' ? origin() : origin
@@ -73,9 +97,12 @@ function createServer(save, origin, demo=false) {
       const parts = []
       for await (const part of req) parts.push(part)
       const photo = await sanitize(Buffer.concat(parts),mime)
-      try { await save({...photo,caption,createdAt:new Date()}) }
+      // Older tabs were promised private uploads. Only the new form opts in.
+      const publish = req.headers['x-visibility'] === 'public'
+      try { await save({...photo,caption,public:publish,createdAt:new Date()}) }
       catch { return reply(503,'Could not save your photo. Please try again.') }
-      reply(demo ? 200 : 201,demo ? 'Photo validated. Nothing was saved in demo mode.' : 'Your photo and caption were saved.')
+      reply(demo ? 200 : 201,demo ? 'Photo validated. Nothing was saved in demo mode.' :
+        publish ? 'Your photo is now in the public gallery.' : 'Your photo and caption were saved.')
     } catch { reply(422,'Choose a valid, single-frame photo up to 25 megapixels.') }
     finally { active-- }
   })
@@ -115,7 +142,7 @@ async function start() {
     await client.connect()
     collection = client.db().collection('uploads')
   }
-  const server = createServer(doc => demo ? undefined : collection.insertOne(doc),origin,demo)
+  const server = createServer(doc => demo ? undefined : collection.insertOne(doc),origin,demo,collection)
   server.listen(port,local ? '127.0.0.1' : '0.0.0.0',()=>console.log('Framebox running at '+origin))
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>server.close(()=>client?.close()))
 }

@@ -82,3 +82,43 @@ test('demo validates without writing',async t=>{
   assert.equal(res.status,200)
   assert.match(await res.text(),/Nothing was saved/)
 })
+
+test('only explicitly published photos appear in pages or direct links',async t=>{
+  const {ObjectId}=require('mongodb')
+  const docs=[{_id:new ObjectId(),caption:'legacy'}]
+  const gallery={
+    find(filter,options){
+      assert.equal(filter.public,true)
+      assert.deepEqual(options.projection,{caption:1})
+      const rows=docs.filter(d=>d.public && (!filter._id || d._id.toString()<filter._id.$lt.toString())).reverse()
+      return {sort:()=>({limit:n=>({toArray:()=>rows.slice(0,n)})})}
+    },
+    findOne:filter=>docs.find(d=>d._id.equals(filter._id) && d.public===filter.public)
+  }
+  const server=createServer(d=>docs.push({...d,_id:new ObjectId()}),()=>base,false,gallery)
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>server.close())
+  const base='http://127.0.0.1:'+server.address().port
+  const api=base+'/api/gallery'
+  const body=await make().png().toBuffer()
+  for(const visibility of [{},{'x-visibility':'public'}]){
+    const res=await fetch(base+'/api/uploads',{method:'POST',body,headers:{
+      origin:base,'content-type':'image/png','x-caption':'sky',...visibility}})
+    assert.equal(res.status,201)
+  }
+  for(const d of docs.slice(0,2)) assert.equal((await fetch(api+'/'+d._id)).status,404)
+  const photo=docs[2]
+  assert.deepEqual(await (await fetch(api)).json(),{items:[{id:String(photo._id),caption:'sky'}],more:false})
+  const image=await fetch(api+'/'+photo._id)
+  assert.equal(image.headers.get('content-type'),'image/webp')
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()),photo.image)
+  for(let i=0;i<12;i++) docs.push({...photo,_id:new ObjectId()})
+  const page=await (await fetch(api)).json()
+  assert.equal(page.items.length,12)
+  assert.equal(page.more,true)
+  const next=await (await fetch(api+'?before='+page.items.at(-1).id)).json()
+  assert.equal(next.items.length,1)
+  assert.equal(next.more,false)
+  assert.equal((await fetch(api+'?before=invalid')).status,404)
+})
